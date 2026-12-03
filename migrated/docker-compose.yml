@@ -1,0 +1,130 @@
+# MedCare CRM side-by-side stack (legacy PHP 5.6 vs. migrated PHP 8.3).
+# This file and training/docker-compose.yml describe the SAME stack (same
+# project name), so `docker compose up` works from either directory.
+#
+# Redis / RabbitMQ credentials: the defaults below are for LOCAL DEV ONLY.
+# Override them in .env (REDIS_PASSWORD, RABBITMQ_USER, RABBITMQ_PASSWORD) for any shared environment.
+name: medcare
+
+services:
+  # php56-legacy:
+  #   # Legacy app: training/ code on PHP 5.6 (ext-mysql + ext-mcrypt)
+  #   build:
+  #     context: ../training
+  #     dockerfile: docker/Dockerfile.php56
+  #   container_name: medcare_php56
+  #   platform: linux/amd64
+  #   ports:
+  #     - "8056:80"
+  #   # DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME (medcare_legacy_trainer) come from .env
+  #   env_file:
+  #     - ../training/.env
+  #   volumes:
+  #     - ../training:/var/www/html
+
+  php83-target:
+    # Migrated app: migrated/ code on PHP 8.3 (PDO, strict_types, ext-redis, ext-amqp)
+    # Serves the existing HTML frontend at http://localhost:8083/ and the JSON API gateway
+    # at http://localhost:8083/api (public/api.php, routes in routes/routes.php).
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.php83
+    container_name: medcare_php83
+    platform: linux/amd64
+    ports:
+      - "8083:80"
+    # Same DB_HOST / DB_PORT / DB_USER / DB_PASS as legacy
+    env_file:
+      - .env
+    environment:
+      # PHP 8.3 target points at the migration database
+      DB_NAME: ${DB_NAME}
+      # Redis cache (config/redis.php)
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-medcare_dev_redis}
+      REDIS_DB: "0"
+      REDIS_PREFIX: medcare
+      CACHE_TTL: ${CACHE_TTL:-60}
+      # RabbitMQ events (config/rabbitmq.php)
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-medcare}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-medcare_dev_amqp}
+      RABBITMQ_VHOST: medcare
+      RABBITMQ_EXCHANGE: medcare.events
+      # Circuit breakers (config/CircuitBreaker.php): after N failures within WINDOW seconds a
+      # dependency's circuit opens and requests fail fast for COOLDOWN seconds, then one probe
+      # is let through. Store "auto" = APCu (shared by all Apache workers) -> file -> memory (CLI).
+      # Per-dependency overrides: CIRCUIT_<MYSQL|REDIS|RABBITMQ>_<FAILURE_THRESHOLD|WINDOW|COOLDOWN|PROBE_TIMEOUT>.
+      CIRCUIT_BREAKER_ENABLED: ${CIRCUIT_BREAKER_ENABLED:-1}
+      CIRCUIT_BREAKER_STORE: ${CIRCUIT_BREAKER_STORE:-auto}
+      CIRCUIT_BREAKER_DIR: /tmp/medcare-circuit-breaker
+      CIRCUIT_BREAKER_FAILURE_THRESHOLD: ${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-5}
+      CIRCUIT_BREAKER_WINDOW: ${CIRCUIT_BREAKER_WINDOW:-60}
+      CIRCUIT_BREAKER_COOLDOWN: ${CIRCUIT_BREAKER_COOLDOWN:-30}
+      CIRCUIT_BREAKER_PROBE_TIMEOUT: ${CIRCUIT_BREAKER_PROBE_TIMEOUT:-10}
+      # MySQL is the source of truth: retry it sooner than the optional cache/queue.
+      CIRCUIT_MYSQL_COOLDOWN: ${CIRCUIT_MYSQL_COOLDOWN:-15}
+      # PDO connect timeout (seconds) instead of the 60 s driver default (config/db.php).
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+      # API gateway CORS (includes/api.php): comma-separated exact origins allowed to call
+      # /api from a browser on another origin, e.g. "http://localhost:3000". Empty = same-origin only.
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-}
+      # JWT_SECRET / JWT_EXP (required by /api/auth/login and every protected route) come from .env.
+    # Health: the image's HEALTHCHECK probes GET /api/health (docker/Dockerfile.php83).
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  redis:
+    # Cache only: no persistence. volatile-lru evicts only TTL'd cache entries, never the
+    # per-tenant version keys used for invalidation. No host port published (holds patient data).
+    image: redis:7.4-alpine
+    container_name: medcare_redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-medcare_dev_redis}
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:-medcare_dev_redis}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    # Durable queues are kept in the rabbitmq_data volume across restarts.
+    image: rabbitmq:4-management
+    container_name: medcare_rabbitmq
+    hostname: medcare-rabbitmq   # node name (and therefore stored data) must stay stable
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-medcare}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-medcare_dev_amqp}
+      RABBITMQ_DEFAULT_VHOST: medcare
+    ports:
+      # Management UI, bound to localhost only. AMQP (5672) stays on the compose network.
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  rabbitmq_data:

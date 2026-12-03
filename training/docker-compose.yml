@@ -1,28 +1,61 @@
+# MedCare CRM side-by-side stack (legacy PHP 5.6 vs. migrated PHP 8.3).
+# This file and migrated/docker-compose.yml describe the SAME stack (same
+# project name), so `docker compose up` works from either directory.
+name: medcare
+
 services:
   php56-legacy:
+    # Legacy app: training/ code on PHP 5.6 (ext-mysql + ext-mcrypt)
     build:
       context: .
       dockerfile: docker/Dockerfile.php56
     container_name: medcare_php56
     ports:
       - "8056:80"
-    # DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME come from .env (cloud MySQL)
+    # DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME (medcare_legacy_trainer) come from .env
     env_file:
       - .env
     volumes:
       - .:/var/www/html
 
   php83-target:
+    # Migrated app: migrated/ code on PHP 8.3 (PDO, strict_types)
     build:
-      context: .
+      context: ../migrated
       dockerfile: docker/Dockerfile.php83
     container_name: medcare_php83
     ports:
       - "8083:80"
+    # Same DB_HOST / DB_PORT / DB_USER / DB_PASS as legacy
     env_file:
-      - .env
+      - ../migrated/.env
     environment:
       # PHP 8.3 target points at the migration database
-      DB_NAME: ${DB_NAME_MIGRRATE}
+      DB_NAME: medcare_php8_trainer
+      # Circuit breakers (config/CircuitBreaker.php): after N failures within WINDOW seconds a
+      # dependency's circuit opens and requests fail fast for COOLDOWN seconds, then one probe
+      # is let through. Store "auto" = APCu (shared by all Apache workers) -> file -> memory (CLI).
+      # Per-dependency overrides: CIRCUIT_<MYSQL|REDIS|RABBITMQ>_<FAILURE_THRESHOLD|WINDOW|COOLDOWN|PROBE_TIMEOUT>.
+      CIRCUIT_BREAKER_ENABLED: ${CIRCUIT_BREAKER_ENABLED:-1}
+      CIRCUIT_BREAKER_STORE: ${CIRCUIT_BREAKER_STORE:-auto}
+      CIRCUIT_BREAKER_DIR: /tmp/medcare-circuit-breaker
+      CIRCUIT_BREAKER_FAILURE_THRESHOLD: ${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-5}
+      CIRCUIT_BREAKER_WINDOW: ${CIRCUIT_BREAKER_WINDOW:-60}
+      CIRCUIT_BREAKER_COOLDOWN: ${CIRCUIT_BREAKER_COOLDOWN:-30}
+      CIRCUIT_BREAKER_PROBE_TIMEOUT: ${CIRCUIT_BREAKER_PROBE_TIMEOUT:-10}
+      # MySQL is the source of truth: retry it sooner than the optional cache/queue.
+      CIRCUIT_MYSQL_COOLDOWN: ${CIRCUIT_MYSQL_COOLDOWN:-15}
+      # PDO connect timeout (seconds) instead of the 60 s driver default (config/db.php).
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
     volumes:
-      - .:/var/www/html
+      - ../migrated:/var/www/html
+    # Tests are disabled: the image CMD does not run tests/tests.php or PHPUnit before Apache.
+    restart: "no"
+    healthcheck:
+      # Port 80 opens once Composer runtime dependencies are present and Apache has started.
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 80) ? 0 : 1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # Allow time for composer install (runtime dependencies only) on first start.
+      start_period: 180s

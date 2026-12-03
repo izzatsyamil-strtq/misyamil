@@ -1,0 +1,38 @@
+{
+    "name": "medcare/crm",
+    "description": "MedCare Medical CRM - PHP 8.3 migration target (strict_types, PDO, MariaDB 12 / MySQL 8)",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.3",
+        "ext-json": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "firebase/php-jwt": "^7.0"
+    },
+    "suggest": {
+        "ext-redis": "Redis query cache (config/redis.php). Installed in docker/Dockerfile.php83; app falls back to MySQL without it.",
+        "ext-amqp": "RabbitMQ domain events (config/rabbitmq.php). Installed in docker/Dockerfile.php83; publishing is skipped without it.",
+        "ext-apcu": "Circuit breaker state shared across Apache workers (config/CircuitBreaker.php). Installed in docker/Dockerfile.php83; falls back to a file store without it."
+    },
+    "autoload": {
+        "classmap": [
+            "classes/",
+            "controllers/",
+            "config/CircuitBreaker.php"
+        ]
+    },
+    "extra": {
+        "tests-disabled": "tests/ and phpunit.xml.dist are kept for reference only. PHPUnit, the MedCare\\Tests autoloader and the test scripts are intentionally not installed or wired up."
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        },
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

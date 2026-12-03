@@ -24,9 +24,8 @@ class PatientManager {
 
     /**
      * Search patients by keyword and optional status filter.
-     * BUG (MED-101): Operator precedence error in WHERE clause leaks patients from other tenants!
-     *   "WHERE tenant_id = 1 AND first_name LIKE '%Chua%' OR last_name LIKE '%Chua%'"
-     *   returns rows where last_name matches REGARDLESS of tenant_id!
+     * MED-101 (fixed): keyword OR conditions are parenthesised so results stay scoped to
+     *   $this->tenant_id, and status '' / '0' are compared strictly as strings.
      */
     function searchPatients($keyword = '', $status = '') {
         $sql = "SELECT id, tenant_id, mrn, first_name, last_name, dob, gender, phone, email, insurance_provider, status "
@@ -34,15 +33,14 @@ class PatientManager {
 
         if ($keyword != '') {
             $safe = db_escape($keyword);
-            // INTENTIONAL BUG: Missing parentheses around OR conditions -> cross-tenant leak!
-            $sql .= " AND first_name LIKE '%" . $safe . "%' OR last_name LIKE '%" . $safe . "%' OR mrn = '" . $safe . "'";
+            // MED-101 FIX: OR conditions grouped in parentheses so tenant_id scoping always applies.
+            $sql .= " AND (first_name LIKE '%" . $safe . "%' OR last_name LIKE '%" . $safe . "%' OR mrn = '" . $safe . "')";
         }
 
-        // INTENTIONAL PHP 8.0 COMPARISON TRAP:
-        // Legacy callers sometimes pass '0' or '' meaning "all statuses", or pass 'pending'/'active'.
-        // In PHP 5.6: ('pending' == 0) is TRUE, so filtering by status='pending' was accidentally skipped!
-        // In PHP 8.0: ('pending' == 0) is FALSE, changing runtime behaviour!
-        if ($status != '' && $status != 0) {
+        // MED-101 FIX: Legacy callers pass '' or '0' meaning "all statuses".
+        // Strict string comparison replaces the loose ($status != 0) check, which made
+        // 'pending' == 0 TRUE on PHP 5.6 (filter skipped) but FALSE on PHP 8.0+.
+        if ((string)$status !== '' && (string)$status !== '0') {
             $sql .= " AND status = '" . db_escape($status) . "'";
         }
 

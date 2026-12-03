@@ -1,0 +1,68 @@
+FROM php:8.3-apache
+
+# PECL extension versions (both support PHP 8.3)
+ARG PHPREDIS_VERSION=6.1.0
+ARG PHP_AMQP_VERSION=2.1.2
+ARG APCU_VERSION=5.1.24
+
+# git/unzip: Composer dist packages
+# librabbitmq-dev: build + runtime dependency of ext-amqp (pulls in librabbitmq4)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git unzip librabbitmq-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+# Target PHP 8.3 extensions (no ext-mysql, no ext-mcrypt)
+RUN docker-php-ext-install pdo pdo_mysql mysqli
+
+# Cache + queue + circuit-breaker extensions (config/redis.php, config/rabbitmq.php,
+# config/CircuitBreaker.php). Installed in the image rather than via Composer because
+# vendor/ is bind-mounted from the host.
+# Debian-based php images keep $PHPIZE_DEPS installed, so pecl can compile here.
+RUN pecl install "redis-${PHPREDIS_VERSION}" "amqp-${PHP_AMQP_VERSION}" "apcu-${APCU_VERSION}" \
+ && docker-php-ext-enable redis amqp apcu \
+ && rm -rf /tmp/pear
+
+# APCu holds circuit breaker state (counters + timestamps only, no PII) shared by all
+# Apache workers. CLI stays off: CLI scripts use per-process state.
+# The directory is the file-store fallback (CIRCUIT_BREAKER_DIR) if APCu is unavailable.
+RUN { \
+      echo 'apc.enabled=1'; \
+      echo 'apc.enable_cli=0'; \
+      echo 'apc.shm_size=16M'; \
+    } > "$PHP_INI_DIR/conf.d/zz-medcare-apcu.ini" \
+ && install -d -o www-data -g www-data -m 0700 /tmp/medcare-circuit-breaker
+
+# Composer 2 for PHP 8.3 (runtime dependencies only; no dev/test packages)
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+# Serve from /var/www/html/public
+RUN sed -i 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available/000-default.conf
+
+# API gateway: /api/* -> public/api.php (routes/routes.php). The HTML pages are unchanged.
+# Copied at build time because it is server config, not app code (the app is bind-mounted).
+# ServerTokens/ServerSignature: do not advertise Apache/PHP versions in API responses.
+COPY docker/apache/api-gateway.conf /etc/apache2/conf-available/medcare-api-gateway.conf
+RUN a2enmod rewrite \
+ && a2enconf medcare-api-gateway \
+ && sed -ri 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSignature Off/' /etc/apache2/conf-available/security.conf \
+ && { echo 'expose_php=Off'; } > "$PHP_INI_DIR/conf.d/zz-medcare-api.ini"
+
+# Liveness probe for the gateway (public, no DB call). php is used because curl is not guaranteed.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD php -r 'exit(@file_get_contents("http://127.0.0.1/api/health") === false ? 1 : 0);'
+
+WORKDIR /var/www/html
+
+# Container start (tests disabled):
+#   The test suite in tests/ is kept for reference only and is NOT run here: there is no
+#   pre-launch test gate and PHPUnit is not installed (composer install --no-dev).
+#   1. install Composer runtime dependencies if vendor/ is missing or predates firebase/php-jwt
+#   2. start Apache (HTML pages at /, API gateway at /api)
+# The app is bind-mounted at runtime (see docker-compose.yml), so this runs at container start, not build time.
+# Redis/RabbitMQ are optional at runtime: the app fails open to MySQL if either is unavailable,
+# and their circuit breakers stop retrying a dead dependency on every request.
+#
+# JWT auth (config/jwt.php) needs firebase/php-jwt from composer.json. vendor/ is bind-mounted,
+# so an existing vendor/ from before the dependency was added is detected and re-installed.
+# JWT_SECRET / JWT_EXP reach the container through env_file (.env) in docker-compose.yml.
+CMD ["sh", "-c", "set -e; if [ ! -f vendor/autoload.php ] || [ ! -d vendor/firebase/php-jwt ]; then composer install --no-dev --no-interaction --prefer-dist --no-progress; fi; exec apache2-foreground"]
