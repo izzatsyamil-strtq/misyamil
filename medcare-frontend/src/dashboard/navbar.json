@@ -1,0 +1,22 @@
+{
+  "brand": {
+    "name": "MedCare CRM"
+  },
+  "sections": [
+    {
+      "title": "General",
+      "items": [
+        { "label": "Dashboard", "icon": "house", "path": "/dashboard" }
+      ]
+    },
+    {
+      "title": "Clinic",
+      "items": [
+        { "label": "Patients", "icon": "users", "path": "/patients" },
+        { "label": "Appointments", "icon": "calendar-days", "path": "/appointments" },
+        { "label": "Billing", "icon": "receipt", "path": "/billing" },
+        { "label": "Reports", "icon": "chart-column", "path": "/reports" }
+      ]
+    }
+  ]
+}

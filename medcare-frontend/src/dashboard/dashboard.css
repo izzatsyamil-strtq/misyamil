@@ -1,0 +1,182 @@
+/*
+ * Dashboard-only styles. app.css (the supplied stylesheet) is not edited.
+ * app.css has no rules for plain tables, status badges or these page layouts, so they live here.
+ */
+
+.dash-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.dash-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.dash-page-header .page-title-box p {
+  margin: 4px 0 0;
+}
+
+.dash-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.dash-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.dash-card-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  color: var(--heading);
+}
+
+.dash-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.dash-filter-bar .form-group {
+  margin: 0;
+  min-width: 180px;
+}
+
+.dash-filter-bar .form-control {
+  width: auto;
+  min-width: 180px;
+}
+
+.dash-filter-bar .dash-search {
+  min-width: 260px;
+}
+
+.dash-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.dash-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-base);
+}
+
+.dash-table th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dash-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.dash-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.dash-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-table tfoot td {
+  font-weight: var(--fw-semibold);
+  color: var(--heading);
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.badge-success {
+  background: var(--success-subtle);
+  color: var(--success);
+}
+
+.badge-warning {
+  background: var(--warning-subtle);
+  color: var(--alert-warning-text);
+}
+
+.badge-danger {
+  background: var(--danger-subtle);
+  color: var(--danger);
+}
+
+.badge-info {
+  background: var(--info-subtle);
+  color: var(--info);
+}
+
+.badge-muted {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.topbar-user strong {
+  color: var(--heading);
+  font-weight: var(--fw-semibold);
+}
+
+.topbar-user .role-tag {
+  text-transform: capitalize;
+}
+
+.dash-card-body {
+  padding: var(--card-padding);
+}
